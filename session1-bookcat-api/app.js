@@ -2,6 +2,13 @@ const express = require("express");
 const app = express();
 
 const { sql, dbConfig } = require("./db");
+const Joi = require("joi");
+
+// Lab 9: Copy validation schema
+const copySchema = Joi.object({
+  isbn: Joi.string().length(10).required(),
+  copyNo: Joi.number().integer().min(1).required(),
+});
 
 // Allow the API to receive JSON request bodies
 app.use(express.json());
@@ -42,7 +49,6 @@ app.get("/about", (req, res) => {
 app.get("/publishers", async (req, res) => {
   try {
     const result = await sql.query("SELECT * FROM Publisher");
-
     res.status(200).json(result.recordset);
   } catch (err) {
     console.log("GET All Publishers Error:", err);
@@ -160,17 +166,31 @@ app.delete("/publishers/:id", async (req, res) => {
 // BOOK API ROUTES
 // =====================================
 
-// GET all books
+// GET books (LAB 10: Search by title)
 app.get("/books", async (req, res) => {
+  const { title } = req.query;
+  let connection;
+
   try {
-    const result = await sql.query(
-      "SELECT ISBN, Title, YearPublish, PublisherID, BookCat FROM Book",
-    );
+    connection = await sql.connect(dbConfig);
+    const request = connection.request();
+
+    let query =
+      "SELECT ISBN, Title, YearPublish, PublisherID, BookCat FROM Book";
+
+    if (title) {
+      query += " WHERE Title LIKE '%' + @title + '%'";
+      request.input("title", sql.VarChar(200), title);
+    }
+
+    const result = await request.query(query);
 
     res.status(200).json(result.recordset);
   } catch (err) {
-    console.log("GET All Books Error:", err);
-    res.status(500).json({ error: "Database error" });
+    console.error(err);
+    res.status(500).json({ error: "Server error" });
+  } finally {
+    if (connection) await connection.close();
   }
 });
 
@@ -337,6 +357,138 @@ app.delete("/books/:isbn/copies/:copyNo", async (req, res) => {
     res.status(500).json({ error: "Database error" });
   } finally {
     if (connection) await connection.close();
+  }
+});
+
+// =====================================
+// RENT AND RETURN API ROUTES (LAB 8 & 9)
+// =====================================
+
+// Step 1: Check whether a copy is available
+async function checkAvailable(isbn, copyNo) {
+  let connection;
+
+  try {
+    connection = await sql.connect(dbConfig);
+
+    const result = await connection
+      .request()
+      .input("isbn", sql.Char(10), isbn)
+      .input("copyNo", sql.TinyInt, copyNo)
+      .query(
+        "SELECT Status FROM BookCopy WHERE ISBN = @isbn AND CopyNo = @copyNo",
+      );
+
+    if (result.recordset.length === 0) return null;
+
+    return result.recordset[0].Status === "D";
+  } finally {
+    if (connection) await connection.close();
+  }
+}
+
+// Step 2: Mark a copy as rented
+async function markRented(isbn, copyNo) {
+  let connection;
+
+  try {
+    connection = await sql.connect(dbConfig);
+
+    await connection
+      .request()
+      .input("isbn", sql.Char(10), isbn)
+      .input("copyNo", sql.TinyInt, copyNo)
+      .query(
+        "UPDATE BookCopy SET Status = 'M' WHERE ISBN = @isbn AND CopyNo = @copyNo",
+      );
+  } finally {
+    if (connection) await connection.close();
+  }
+}
+
+// Step 3: Mark a copy as returned (LAB 9)
+async function markReturned(isbn, copyNo) {
+  let connection;
+
+  try {
+    connection = await sql.connect(dbConfig);
+
+    await connection
+      .request()
+      .input("isbn", sql.Char(10), isbn)
+      .input("copyNo", sql.TinyInt, copyNo)
+      .query(
+        "UPDATE BookCopy SET Status = 'D' WHERE ISBN = @isbn AND CopyNo = @copyNo",
+      );
+  } finally {
+    if (connection) await connection.close();
+  }
+}
+
+// Step 4: Rent a copy (LAB 8 + LAB 9 validation)
+app.put("/books/:isbn/copies/:copyNo/rent", async (req, res) => {
+  const { error, value } = copySchema.validate(req.params);
+
+  if (error) {
+    return res.status(400).json({ error: error.details[0].message });
+  }
+
+  const isbn = value.isbn;
+  const copyNo = value.copyNo;
+
+  try {
+    const available = await checkAvailable(isbn, copyNo);
+
+    if (available === null) {
+      return res.status(404).json({ error: "Not found" });
+    }
+
+    if (available === false) {
+      return res.status(409).json({ error: "Copy is already rented" });
+    }
+
+    await markRented(isbn, copyNo);
+
+    res.status(200).json({
+      ISBN: isbn,
+      copyNo: copyNo,
+      Status: "M",
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+// Step 5: Return a copy (LAB 9)
+app.put("/books/:isbn/copies/:copyNo/return", async (req, res) => {
+  const { error, value } = copySchema.validate(req.params);
+
+  if (error) {
+    return res.status(400).json({ error: error.details[0].message });
+  }
+
+  try {
+    const available = await checkAvailable(value.isbn, value.copyNo);
+
+    if (available === null) {
+      return res.status(404).json({ error: "Not found" });
+    }
+
+    if (available === true) {
+      return res.status(409).json({ error: "Copy is not rented" });
+    }
+
+    await markReturned(value.isbn, value.copyNo);
+
+    res.status(200).json({
+      ISBN: value.isbn,
+      copyNo: value.copyNo,
+      Status: "D",
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Server error" });
   }
 });
 
