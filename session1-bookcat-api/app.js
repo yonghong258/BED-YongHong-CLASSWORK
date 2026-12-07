@@ -196,8 +196,11 @@ app.get("/books", async (req, res) => {
 
 // GET one book by ISBN
 app.get("/books/:isbn", async (req, res) => {
+  let connection;
+
   try {
-    const request = new sql.Request();
+    connection = await sql.connect(dbConfig);
+    const request = connection.request();
 
     request.input("isbn", sql.Char(10), req.params.isbn);
 
@@ -213,6 +216,8 @@ app.get("/books/:isbn", async (req, res) => {
   } catch (err) {
     console.log("GET Book by ISBN Error:", err);
     res.status(500).json({ error: "Database error" });
+  } finally {
+    if (connection) await connection.close();
   }
 });
 
@@ -220,11 +225,18 @@ app.get("/books/:isbn", async (req, res) => {
 app.post("/books", async (req, res) => {
   const { isbn, title, yearPublish, publisherId, bookCat, authorId } = req.body;
 
+  let connection;
   let transaction;
+  let transactionStarted = false;
 
   try {
-    transaction = new sql.Transaction();
+    // Establish database connection
+    connection = await sql.connect(dbConfig);
+
+    // Create transaction using the connection
+    transaction = new sql.Transaction(connection);
     await transaction.begin();
+    transactionStarted = true;
 
     // Insert book
     const bookRequest = transaction.request();
@@ -252,12 +264,13 @@ app.post("/books", async (req, res) => {
 
     // Save both inserts
     await transaction.commit();
+    transactionStarted = false;
 
     res.status(201).json(bookResult.recordset[0]);
   } catch (err) {
     console.log("POST Book Error:", err);
 
-    if (transaction) {
+    if (transaction && transactionStarted) {
       try {
         await transaction.rollback();
       } catch (rollbackErr) {
@@ -266,6 +279,10 @@ app.post("/books", async (req, res) => {
     }
 
     res.status(500).json({ error: "Database error" });
+  } finally {
+    if (connection) {
+      await connection.close();
+    }
   }
 });
 
@@ -406,7 +423,7 @@ async function markRented(isbn, copyNo) {
   }
 }
 
-// Step 3: Mark a copy as returned (LAB 9)
+// Step 3: Mark a copy as returned
 async function markReturned(isbn, copyNo) {
   let connection;
 
@@ -425,7 +442,7 @@ async function markReturned(isbn, copyNo) {
   }
 }
 
-// Step 4: Rent a copy (LAB 8 + LAB 9 validation)
+// Step 4: Rent a copy
 app.put("/books/:isbn/copies/:copyNo/rent", async (req, res) => {
   const { error, value } = copySchema.validate(req.params);
 
@@ -460,7 +477,7 @@ app.put("/books/:isbn/copies/:copyNo/rent", async (req, res) => {
   }
 });
 
-// Step 5: Return a copy (LAB 9)
+// Step 5: Return a copy
 app.put("/books/:isbn/copies/:copyNo/return", async (req, res) => {
   const { error, value } = copySchema.validate(req.params);
 
