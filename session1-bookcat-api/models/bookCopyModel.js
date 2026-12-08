@@ -94,6 +94,24 @@ async function markReturned(isbn, copyNo) {
     );
 }
 
+// OAL Lab 11: Add a new copy
+async function addCopy(isbn, copyNo, rentalRate) {
+  const connection = await sql.connect(dbConfig);
+
+  const result = await connection
+    .request()
+    .input("isbn", sql.Char(10), isbn)
+    .input("copyNo", sql.TinyInt, copyNo)
+    .input("rentalRate", sql.SmallMoney, rentalRate)
+    .query(
+      "INSERT INTO BookCopy (ISBN, CopyNo, RentalRate, DateIn, Status) " +
+        "OUTPUT INSERTED.* " +
+        "VALUES (@isbn, @copyNo, @rentalRate, GETDATE(), 'D')",
+    );
+
+  return result.recordset[0];
+}
+
 module.exports = {
   getCopy,
   updateRate,
@@ -101,4 +119,5 @@ module.exports = {
   checkAvailable,
   markRented,
   markReturned,
+  addCopy,
 };

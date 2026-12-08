@@ -1,11 +1,19 @@
 const Joi = require("joi");
 
 const bookCopyModel = require("../models/bookCopyModel");
+const bookModel = require("../models/bookModel");
 
 // Lab 9 validation
 const copySchema = Joi.object({
   isbn: Joi.string().length(10).required(),
   copyNo: Joi.number().integer().min(1).required(),
+});
+
+// OAL Lab 11: Add copy validation
+const addCopySchema = Joi.object({
+  isbn: Joi.string().length(10).required(),
+  copyNo: Joi.number().integer().min(1).max(255).required(),
+  rentalRate: Joi.number().min(2.5).required(),
 });
 
 // GET one copy
@@ -144,10 +152,61 @@ async function returnCopy(req, res) {
   }
 }
 
+// OAL Lab 11: Create a new book copy
+async function createCopy(req, res) {
+  // Combine URL parameter and request body
+  const input = {
+    isbn: req.params.isbn,
+    copyNo: req.body.copyNo,
+    rentalRate: req.body.rentalRate,
+  };
+
+  // Step 1: Validate input using Joi
+  const { error, value } = addCopySchema.validate(input);
+
+  if (error) {
+    return res.status(400).json({
+      error: error.details[0].message,
+    });
+  }
+
+  try {
+    // Step 2: Check whether the book exists
+    const book = await bookModel.getBookByIsbn(value.isbn);
+
+    if (!book) {
+      return res.status(404).json({ error: "Not found" });
+    }
+
+    // Step 3: Check whether the copy already exists
+    const existingCopy = await bookCopyModel.getCopy(value.isbn, value.copyNo);
+
+    if (existingCopy) {
+      return res.status(409).json({
+        error: "Copy already exists",
+      });
+    }
+
+    // Step 4: Add the new copy
+    const newCopy = await bookCopyModel.addCopy(
+      value.isbn,
+      value.copyNo,
+      value.rentalRate,
+    );
+
+    // Step 5: Return the new copy
+    res.status(201).json(newCopy);
+  } catch (err) {
+    console.error("Create Copy Error:", err);
+    res.status(500).json({ error: "Database error" });
+  }
+}
+
 module.exports = {
   getCopy,
   updateRate,
   deleteCopy,
   rentCopy,
   returnCopy,
+  createCopy,
 };

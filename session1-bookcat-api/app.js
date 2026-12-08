@@ -177,15 +177,23 @@ app.post("/books", bookController.createBook);
 // BOOK COPY API ROUTES (MVC)
 // =====================================
 
+// GET one copy
 app.get("/books/:isbn/copies/:copyNo", bookCopyController.getCopy);
 
+// PUT update rental rate
 app.put("/books/:isbn/copies/:copyNo", bookCopyController.updateRate);
 
+// DELETE one copy
 app.delete("/books/:isbn/copies/:copyNo", bookCopyController.deleteCopy);
 
+// PUT rent a copy
 app.put("/books/:isbn/copies/:copyNo/rent", bookCopyController.rentCopy);
 
+// PUT return a copy
 app.put("/books/:isbn/copies/:copyNo/return", bookCopyController.returnCopy);
+
+// OAL Lab 11: POST add a new copy
+app.post("/books/:isbn/copies", bookCopyController.createCopy);
 
 // =====================================
 // AUTHOR API ROUTES (MVC)
