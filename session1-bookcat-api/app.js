@@ -5,6 +5,7 @@ const { sql, dbConfig } = require("./db");
 
 const bookController = require("./controllers/bookController");
 const bookCopyController = require("./controllers/bookCopyController");
+const authorController = require("./controllers/authorController");
 
 // Allow the API to receive JSON request bodies
 app.use(express.json());
@@ -187,117 +188,18 @@ app.put("/books/:isbn/copies/:copyNo/rent", bookCopyController.rentCopy);
 app.put("/books/:isbn/copies/:copyNo/return", bookCopyController.returnCopy);
 
 // =====================================
-// AUTHOR API ROUTES (SESSION 2)
+// AUTHOR API ROUTES (MVC)
 // =====================================
 
-// GET all authors
-app.get("/authors", async (req, res) => {
-  try {
-    const result = await sql.query("SELECT * FROM Author");
-    res.status(200).json(result.recordset);
-  } catch (err) {
-    console.log("GET All Authors Error:", err);
-    res.status(500).json({ error: "Database error" });
-  }
-});
+app.get("/authors", authorController.getAllAuthors);
 
-// GET author by ID
-app.get("/authors/:id", async (req, res) => {
-  try {
-    const result = await sql.query`
-      SELECT * FROM Author
-      WHERE AuthorID = ${req.params.id}
-    `;
+app.get("/authors/:id", authorController.getAuthorById);
 
-    if (result.recordset.length === 0) {
-      return res.status(404).json({ error: "Not found" });
-    }
+app.post("/authors", authorController.createAuthor);
 
-    res.status(200).json(result.recordset[0]);
-  } catch (err) {
-    console.log("GET Author by ID Error:", err);
-    res.status(500).json({ error: "Database error" });
-  }
-});
+app.put("/authors/:id", authorController.updateAuthor);
 
-// POST a new author
-app.post("/authors", async (req, res) => {
-  try {
-    const { AuthorID, Name } = req.body;
-
-    if (AuthorID === undefined || !Name) {
-      return res.status(400).json({
-        error: "AuthorID and Name are required",
-      });
-    }
-
-    await sql.query`
-      INSERT INTO Author (AuthorID, Name)
-      VALUES (${AuthorID}, ${Name})
-    `;
-
-    res.status(201).json({
-      message: "Author created successfully",
-    });
-  } catch (err) {
-    console.log("POST Author Error:", err);
-
-    if (err.number === 2627 || err.number === 2601) {
-      return res.status(409).json({
-        error: "AuthorID already exists",
-      });
-    }
-
-    res.status(500).json({ error: "Database error" });
-  }
-});
-
-// PUT update author
-app.put("/authors/:id", async (req, res) => {
-  try {
-    const { Name } = req.body;
-
-    if (!Name) {
-      return res.status(400).json({ error: "Name is required" });
-    }
-
-    const result = await sql.query`
-      UPDATE Author
-      SET Name = ${Name}
-      WHERE AuthorID = ${req.params.id}
-    `;
-
-    if (result.rowsAffected[0] === 0) {
-      return res.status(404).json({ error: "Not found" });
-    }
-
-    res.status(200).json({
-      message: "Author updated successfully",
-    });
-  } catch (err) {
-    console.log("PUT Author Error:", err);
-    res.status(500).json({ error: "Database error" });
-  }
-});
-
-// DELETE author
-app.delete("/authors/:id", async (req, res) => {
-  try {
-    const result = await sql.query`
-      DELETE FROM Author
-      WHERE AuthorID = ${req.params.id}
-    `;
-
-    if (result.rowsAffected[0] === 0) {
-      return res.status(404).json({ error: "Not found" });
-    }
-
-    res.status(204).send();
-  } catch (err) {
-    console.log("DELETE Author Error:", err);
-    res.status(500).json({ error: "Database error" });
-  }
-});
+app.delete("/authors/:id", authorController.deleteAuthor);
 
 // =====================================
 // START SERVER
